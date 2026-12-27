@@ -1,13 +1,12 @@
 /**
- * Prospect visit alerts. POST /api/preview-ping texts Nathan when a preview
- * site or checkout page is opened. Independent of BILLING_NOTIFY_LIVE.
+ * Prospect visit alerts. POST /api/preview-ping notifies a signed Grok Bot
+ * webhook when a preview site or checkout page is opened. Independent of
+ * BILLING_NOTIFY_LIVE. Never falls back to paid Twilio SMS.
  */
+import crypto from 'node:crypto';
 import { getStore } from '@netlify/blobs';
-import { sendBillingSms } from './_shared/billing-sms.js';
 import { CLIENT_SITES } from './_shared/client-sites.js';
-import { gsmSeptetLength, smsField, SMS_SEPTET_LIMIT } from '../../shared/sms-gsm.js';
-
-export const NATHAN_ALERT_E164 = '+447831798112';
+import { smsField } from '../../shared/sms-gsm.js';
 
 const PLACE_ID_RE = /^[^\s?#&=]{6,256}$/;
 const EVENTS = new Set(['preview_open', 'checkout_open']);
@@ -136,12 +135,6 @@ function registryBusiness(placeId) {
   return hit && hit.business ? smsField(hit.business, 40) : '';
 }
 
-function registryPreviewHost(placeId) {
-  const hit = CLIENT_SITES[placeId];
-  if (!hit || !hit.siteName) return '';
-  return `${String(hit.siteName).toLowerCase()}.netlify.app`;
-}
-
 function resolveBusiness(placeId, posted) {
   return registryBusiness(placeId) || smsField(posted, 40) || 'A prospect';
 }
@@ -167,23 +160,6 @@ export function normalizeProspectPhone(raw) {
 export function firstTelHref(html) {
   const match = String(html || '').match(/href\s*=\s*["']?\s*tel:([^"'>\s]+)/i);
   return match ? match[1] : '';
-}
-
-export function buildPreviewAlertSms({ event, business, phone, previewHost }) {
-  const who = smsField(business, 40) || 'A prospect';
-  const action = event === 'checkout_open' ? 'just opened checkout' : 'just opened their preview site';
-  const prefix = `TM alert: ${who} ${action}. `;
-  if (phone) {
-    return `${prefix}Call or WhatsApp ${phone} now.`;
-  }
-  let body = `${prefix}Call or WhatsApp them now.`;
-  const host = smsField(previewHost, 80);
-  if (host) {
-    const withHost = `${body} ${host}`;
-    const septets = gsmSeptetLength(withHost);
-    if (septets != null && septets <= SMS_SEPTET_LIMIT) body = withHost;
-  }
-  return body;
 }
 
 async function readStoreJson(store, key) {
@@ -233,6 +209,41 @@ function alertsEnabled() {
   return String(env().PREVIEW_PING_ALERTS || '') !== '0';
 }
 
+async function postVisitWebhook({ placeId, business, event, url, phone }) {
+  const webhookUrl = String(env().GROK_VISIT_WEBHOOK_URL || '').trim();
+  const secret = String(env().GROK_VISIT_WEBHOOK_SECRET || '').trim();
+  if (!webhookUrl || !secret) {
+    console.error('NO_WEBHOOK');
+    return false;
+  }
+
+  const body = JSON.stringify({
+    place_id: placeId,
+    business,
+    event,
+    url,
+    phone,
+    timestamp: new Date().toISOString(),
+  });
+  const t = Math.floor(Date.now() / 1000);
+  const sig = crypto.createHmac('sha256', secret).update(`${t}.${body}`).digest('hex');
+
+  const res = await fetchImpl()(webhookUrl, {
+    method: 'POST',
+    headers: {
+      'X-TM-Signature': `t=${t},v1=${sig}`,
+      'Content-Type': 'application/json',
+    },
+    body,
+  });
+  if (!res || !res.ok) {
+    const err = new Error(`Webhook ${res && res.status}`);
+    err.code = 'WEBHOOK';
+    throw err;
+  }
+  return true;
+}
+
 async function maybeAlert({ placeId, event, business, url }) {
   const store = pingStore();
   const key = `${event}:${placeId}`;
@@ -249,11 +260,10 @@ async function maybeAlert({ placeId, event, business, url }) {
     ? hourly.alerts.map((t) => Number(t)).filter((t) => Number.isFinite(t) && now - t < HOUR_MS)
     : [];
   if (recent.length >= HOUR_CAP) {
-    console.error('[preview-ping] hourly SMS cap reached', recent.length);
+    console.error('[preview-ping] hourly alert cap reached', recent.length);
     return;
   }
 
-  const previewHost = previewHostFromUrl(url) || registryPreviewHost(placeId);
   let phone = '';
   try {
     phone = await lookupProspectPhone(url);
@@ -262,13 +272,6 @@ async function maybeAlert({ placeId, event, business, url }) {
     phone = '';
   }
 
-  const smsBody = buildPreviewAlertSms({
-    event,
-    business,
-    phone,
-    previewHost,
-  });
-
   await writeStoreJson(store, key, { lastAlertAt: new Date(now).toISOString() });
 
   if (!alertsEnabled()) {
@@ -276,16 +279,12 @@ async function maybeAlert({ placeId, event, business, url }) {
   }
 
   try {
-    await sendBillingSms({
-      to: NATHAN_ALERT_E164,
-      body: smsBody,
-      env: env(),
-      fetchImpl: fetchImpl(),
-    });
+    const sent = await postVisitWebhook({ placeId, business, event, url, phone });
+    if (!sent) return;
     recent.push(now);
     await writeStoreJson(store, GLOBAL_KEY, { alerts: recent });
   } catch (err) {
-    console.error('[preview-ping] SMS failed', err && err.code, err && err.message);
+    console.error('[preview-ping] webhook failed', err && err.code, err && err.message);
   }
 }
 
