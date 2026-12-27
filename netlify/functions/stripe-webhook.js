@@ -10,6 +10,7 @@ import { emptyDunning, isTerminalUnpaidStatus, reconcileDrift } from '../../shar
 import { applySiteChange, writeClientPauseSwitch } from './_shared/billing-actions.js';
 import { envFlag, readEnv } from './_shared/billing-env.js';
 import { netlifyApi } from './_shared/netlify-sites.js';
+import { activatePaidCheckoutSite } from './_shared/live-client-site.js';
 import { sendCheckoutPaymentEmails, sendInvoicePaymentFailedEmail, sendSubscriptionLapsingEmail, subscriptionLapsingFromUpdatedEvent } from './_shared/checkout-mail.js';
 
 const json = (body, status = 200) =>
@@ -130,7 +131,25 @@ async function handleCheckoutCompleted(event, base) {
     return json({ received: true, ignored: 'bad_domain' });
   }
   if (!order) {
-    console.info('[stripe-webhook]', event.type, event.id, 'no domain to register');
+    const paid = checkoutAccountFromEvent(event);
+    if (paid && paid.placeId) {
+      const live = event.livemode === true && envFlag('DOMAIN_CONNECT_LIVE');
+      try {
+        await activatePaidCheckoutSite(
+          {
+            placeId: paid.placeId,
+            sessionId: paid.sessionId,
+            netlifySiteId: paid.netlifySiteId,
+            netlifySiteName: paid.netlifySiteName,
+          },
+          { live, netlifyAuthToken: readEnv('NETLIFY_AUTH_TOKEN') },
+        );
+      } catch (err) {
+        console.error('[stripe-webhook] live client activate', err && err.message);
+      }
+    } else {
+      console.info('[stripe-webhook]', event.type, event.id, 'no domain to register');
+    }
     return json({ received: true, ignored: true });
   }
 
