@@ -93,6 +93,32 @@ export default function Checkout() {
 
   useEffect(() => {
     if (!placeId) return undefined;
+    if (String(searchParams.get('notrack') || '') === '1') return undefined;
+    if (typeof navigator !== 'undefined' && navigator.webdriver) return undefined;
+    const pingKey = `tm_checkout_ping:${placeId}`;
+    try {
+      if (sessionStorage.getItem(pingKey)) return undefined;
+      sessionStorage.setItem(pingKey, '1');
+    } catch {
+      /* sessionStorage may be unavailable */
+    }
+    const body = JSON.stringify({
+      place_id: placeId,
+      business: contextBusiness,
+      event: 'checkout_open',
+      url: `${window.location.origin}${window.location.pathname}`,
+    });
+    fetch('/api/preview-ping', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body,
+      keepalive: true,
+    }).catch(() => {});
+    return undefined;
+  }, [placeId, contextBusiness, searchParams]);
+
+  useEffect(() => {
+    if (!placeId) return undefined;
     const ac = new AbortController();
     const storageKey = `${SITE_URL_STORAGE_PREFIX}${placeId}`;
 

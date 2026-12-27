@@ -21,6 +21,7 @@ Client-facing checkout for the £299 website fee and an optional yearly domain a
 | `GET /api/domain-search` | Normalises pasted URLs; label → `.co.uk`/`.com`/`.uk`; live Porkbun price in GBP; up to 3 alternatives if taken |
 | `GET /api/domain-suggestions` | Auto-suggested domains from business/trade/town (Porkbun check, cached ~5 min) |
 | `GET /api/client-preview-site?place_id=…&site_id=…` | Verified preview URL for device mockups (optional `site_id` → registry → config → cached team scan) |
+| `POST /api/preview-ping` | Visit alert: texts Nathan when a prospect opens a preview site or checkout |
 | `POST /api/create-session` | Stripe Checkout Session (server recomputes amounts) |
 | `POST /api/stripe-webhook` | Signature verify, queue orders/renewals, start background jobs |
 | `POST /api/domain-fulfil` | Background: Porkbun register → DNS → Netlify custom domain |
@@ -121,6 +122,10 @@ Mockups load the client site via `GET /api/client-preview-site?place_id=…&site
 
 Domain fulfilment resolves the Netlify site with **`netlify_site_id` from Stripe metadata first**, then the same scan fallback.
 ```
+
+### Preview visit alerts
+
+`POST /api/preview-ping` accepts `text/plain` or `application/json` with `{ place_id, business, event, url }`. `event` is `preview_open` or `checkout_open`. Checkout posts `checkout_open` once per tab session. Add `notrack=1` to skip the checkout ping. Alerts go to Nathan by SMS, at most once per `place_id` and event every 30 minutes, and at most 20 alert texts per rolling hour. Device mockups load previews through `/api/checkout-preview`, which strips scripts, so mockups do not fire these pings.
 
 - **Smart Retries / dunning**: handled by Stripe; we do not charge Porkbun until `invoice.paid` for a cycle.
 - **Test mode**: never registers or renews a real domain, even with `DOMAIN_PURCHASE_LIVE=1`.
