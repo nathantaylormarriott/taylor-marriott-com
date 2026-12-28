@@ -4,6 +4,7 @@ import GlassButton from '../components/GlassButton';
 import GlassField from '../components/GlassField';
 import checkoutConfig from '../../config/checkout.json';
 import clientPreviewSites from '../../config/client-preview-sites.json';
+import liveClients from '../../config/live-clients.json';
 import { domainRenewalUpfrontCopy } from '../../shared/domain-package.js';
 import {
   PLAN_MONTHLY,
@@ -36,6 +37,47 @@ const SITE_URL_STORAGE_PREFIX = 'tm-checkout-site:';
 
 function formatGbp(pence) {
   return `£${(pence / 100).toFixed(2)}`;
+}
+
+const ROI_FALLBACK = "One extra local job pays for the site; after that it's pure profit.";
+
+function checkoutRoiCopy(trade) {
+  const value = String(trade || '').toLowerCase();
+  if (!value) return ROI_FALLBACK;
+  if (value.includes('electrician') || value.includes('electrical')) {
+    return "One extra call-out pays for the site. After that it's pure profit.";
+  }
+  if (value.includes('plumber') || value.includes('plumbing') || value.includes('heating')) {
+    return "One extra boiler or leak job pays for the site. After that it's pure profit.";
+  }
+  if (value.includes('mechanic') || value.includes('garage')) {
+    return "One extra service pays for the site. After that it's pure profit.";
+  }
+  if (
+    value.includes('builder') ||
+    value.includes('roofer') ||
+    value.includes('roofing') ||
+    value.includes('landscaper') ||
+    value.includes('landscape')
+  ) {
+    return "One extra local job pays for the site. After that it's pure profit.";
+  }
+  if (value.includes('barber') || value.includes('salon') || value.includes('hair')) {
+    return "A few extra cuts or appointments pay for the site. After that it's pure profit.";
+  }
+  if (value.includes('groomer') || value.includes('grooming') || value.includes('pet')) {
+    return "A few extra grooms pay for the site. After that it's pure profit.";
+  }
+  if (
+    value.includes('cafe') ||
+    value.includes('café') ||
+    value.includes('restaurant') ||
+    value.includes('takeaway') ||
+    value.includes('take-away')
+  ) {
+    return "A busy weekend of extra covers pays for the site. After that it's pure profit.";
+  }
+  return ROI_FALLBACK;
 }
 
 function loadStoredSelection(placeId) {
@@ -141,7 +183,7 @@ export default function Checkout() {
           if (data?.url) resolved = normalizeCheckoutPreviewSiteFromApi(data.url);
         } catch (err) {
           if (err.name !== 'AbortError') {
-            /* unknown client — no mockup URL */
+            /* unknown client: no mockup URL */
           }
         }
       }
@@ -562,10 +604,31 @@ export default function Checkout() {
           ) : null}
         </section>
 
+        {liveClients.length >= 2 ? (
+          <section className="checkout-card checkout-live-strip" aria-label="Live in Nuneaton">
+            <h2 className="checkout-section-title">Live in Nuneaton</h2>
+            <ul className="checkout-live-list">
+              {liveClients.map((client) => (
+                <li key={`${client.name || ''}-${client.url || ''}`} className="checkout-live-item">
+                  {client.url ? (
+                    <a href={client.url} target="_blank" rel="noopener noreferrer">
+                      {client.name}
+                    </a>
+                  ) : (
+                    <span>{client.name}</span>
+                  )}
+                  {client.trade ? <span className="checkout-live-trade">{client.trade}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         <section className="checkout-card checkout-plans" aria-labelledby="checkout-plans">
           <h2 id="checkout-plans" className="checkout-section-title">
             How you pay
           </h2>
+          <p className="checkout-roi">{checkoutRoiCopy(contextTrade)}</p>
           <div className="checkout-plan-list">
             <label className={`checkout-plan${plan === PLAN_ONE_OFF ? ' checkout-plan--selected' : ''}`}>
               <input

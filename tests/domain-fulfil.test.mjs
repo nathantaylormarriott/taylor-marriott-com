@@ -57,7 +57,7 @@ function fakes({ available = true, price = '5.66', premium = false } = {}) {
       calls.push(['resolveSiteForOrder', order.netlifySiteId || null]);
       return SITE;
     },
-    netlifyApi: async (p, o) => (calls.push(['netlify', o.method, p, o.body]), { custom_domain: 'acmebuilders.co.uk' }),
+    netlifyApi: async (p, o = {}) => (calls.push(['netlify', o.method, p, o.body]), { custom_domain: 'acmebuilders.co.uk' }),
   };
   return { calls, deps: { porkbun, netlify } };
 }
@@ -112,6 +112,8 @@ test('both switches on + live payment: register, auto-renew off, DNS, Netlify at
   const patch = calls.find((c) => c[0] === 'netlify' && c[1] === 'PATCH');
   assert.deepEqual(patch[3], { custom_domain: 'acmebuilders.co.uk', domain_aliases: ['www.acmebuilders.co.uk'] });
   assert.ok(calls.some((c) => c[0] === 'netlify' && c[1] === 'POST' && c[2] === '/sites/site-1/ssl'));
+  assert.equal(r.steps.find((s) => s.id === 'activate_live_client').mode, 'live');
+  assert.ok(calls.some((c) => c[0] === 'netlify' && c[1] === 'POST' && String(c[2]).includes('/builds')));
 });
 
 test('refuses taken, premium, and price jumps above what the client paid', async () => {

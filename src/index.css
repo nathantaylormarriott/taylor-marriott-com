@@ -3738,6 +3738,37 @@ html.checkout-route .checkout-page .contact-input::placeholder {
 html.checkout-route .checkout-page a {
   color: #121218;
 }
+.checkout-roi {
+  margin: 0 0 0.95rem;
+  font-size: 0.98rem;
+  line-height: 1.5;
+  color: #121218b8;
+}
+.checkout-live-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.checkout-live-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem 0.75rem;
+  font-size: 0.95rem;
+  color: #121218;
+}
+.checkout-live-item a {
+  color: #121218;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.checkout-live-trade {
+  font-size: 0.85rem;
+  color: #1212189e;
+}
 .checkout-plan-list {
   display: flex;
   flex-direction: column;

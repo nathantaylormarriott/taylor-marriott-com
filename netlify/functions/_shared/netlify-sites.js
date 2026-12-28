@@ -17,12 +17,12 @@ function requireToken() {
   return t;
 }
 
-export async function netlifyApi(pathname, { method = 'GET', body } = {}) {
-  const token = requireToken();
+export async function netlifyApi(pathname, { method = 'GET', body, token, allow404 = false } = {}) {
+  const auth = token || requireToken();
   const res = await fetch(`${NETLIFY_API}${pathname}`, {
     method,
     headers: {
-      Authorization: `Bearer ${token}`,
+      Authorization: `Bearer ${auth}`,
       'Content-Type': 'application/json',
       'User-Agent': 'taylor-marriott-checkout',
     },
@@ -36,6 +36,7 @@ export async function netlifyApi(pathname, { method = 'GET', body } = {}) {
     data = text;
   }
   if (!res.ok) {
+    if (allow404 && res.status === 404) return null;
     const err = new Error(`Netlify API ${res.status} ${method} ${pathname}: ${(data && data.message) || ''}`.trim());
     err.code = 'NETLIFY';
     err.status = res.status;

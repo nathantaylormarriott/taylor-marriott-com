@@ -16,6 +16,7 @@
  */
 import * as porkbun from './porkbun-client.js';
 import * as netlify from './netlify-sites.js';
+import { activateLiveClientSite } from './live-client-site.js';
 import { SITE_PRODUCT_TYPE } from './domain-checkout.js';
 
 export const FX_TOLERANCE = 0.1;
@@ -202,10 +203,26 @@ export async function fulfilDomainOrder(order, opts = {}) {
         // Normal until DNS has propagated; Netlify retries the certificate on its own.
         step('netlify_ssl', 'live', { result: 'pending_dns', note: e.message });
       }
+      try {
+        const activate = (opts.deps && opts.deps.activateLiveClientSite) || activateLiveClientSite;
+        const live = await activate({
+          netlifySiteId: site.siteId,
+          dryRun: false,
+          deps: { netlifyApi: nf.netlifyApi },
+        });
+        step('activate_live_client', 'live', { result: live });
+      } catch (e) {
+        console.error('[domain-fulfil] live client activate failed', e && e.message, site.siteId);
+        step('activate_live_client', 'live', { result: 'failed', note: e.message });
+      }
       out.status = 'connected';
     } else {
       step('netlify_attach_domain', 'dry_run', { request: attach });
       step('netlify_ssl', 'dry_run', { request: ssl });
+      step('activate_live_client', 'dry_run', {
+        request: { env: 'TM_LIVE_CLIENT=1', rebuild: true, siteId: site.siteId },
+        reason: !registered ? 'domain not registered in this run' : 'DOMAIN_CONNECT_LIVE is off',
+      });
       out.status = registered ? 'registered' : 'dry_run';
     }
     return out;
